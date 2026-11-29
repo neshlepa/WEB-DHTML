@@ -87,4 +87,25 @@ class RecipeControllerTest {
         assertEquals(400, resp.getStatusCode().value());
         assertEquals("рецепт не найден", resp.getBody());
     }
+    @Test
+    @DisplayName("GET /favorites, /likes, /collection: без авторизации → 401")
+    void savedEndpoints_unauthorized_returns401() {
+        assertEquals(401, controller.getFavorites(null).getStatusCode().value());
+        assertEquals(401, controller.getLikes(null).getStatusCode().value());
+        assertEquals(401, controller.getUserCollection(null).getStatusCode().value());
+        verifyNoInteractions(recipeService);
+    }
+
+    @Test
+    @DisplayName("GET /favorites, /likes, /collection: авторизованный → 200 и вызов сервиса")
+    void savedEndpoints_authorized_returns200() {
+        when(recipeService.getFavoriteRecipes("u@mail.ru")).thenReturn(List.of());
+        when(recipeService.getLikedRecipes("u@mail.ru")).thenReturn(List.of());
+        when(recipeService.getUserSavedCollection("u@mail.ru")).thenReturn(List.of());
+
+        assertEquals(200, controller.getFavorites(principal).getStatusCode().value());
+        assertEquals(200, controller.getLikes(principal).getStatusCode().value());
+        assertEquals(200, controller.getUserCollection(principal).getStatusCode().value());
+    }
+
 }

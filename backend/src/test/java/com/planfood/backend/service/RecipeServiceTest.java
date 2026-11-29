@@ -371,4 +371,45 @@ class RecipeServiceTest {
 
         verify(interactionHistoryRepository).deleteByInteractionTypeIn(List.of(InteractionType.LIKE, InteractionType.DISLIKE));
     }
+    @Test
+    @DisplayName("Избранное: возвращает все FAVORITE-рецепты без пагинации")
+    void getFavoriteRecipes_returnsAllFavorites() {
+        Recipe r = recipe(10L);
+        when(interactionHistoryRepository.findRecipesByEmailAndType(
+                "u@mail.ru", InteractionType.FAVORITE, org.springframework.data.domain.Pageable.unpaged()))
+                .thenReturn(List.of(r));
+
+        List<RecipeCardDto> res = recipeService.getFavoriteRecipes("u@mail.ru");
+
+        assertEquals(1, res.size());
+        assertEquals(10L, res.get(0).getId());
+    }
+
+    @Test
+    @DisplayName("Лайки: запрашивает до 20 последних LIKE-рецептов")
+    void getLikedRecipes_returnsUpToTwentyLikes() {
+        Recipe r = recipe(11L);
+        when(interactionHistoryRepository.findRecipesByEmailAndType(
+                "u@mail.ru", InteractionType.LIKE, org.springframework.data.domain.PageRequest.of(0, 20)))
+                .thenReturn(List.of(r));
+
+        List<RecipeCardDto> res = recipeService.getLikedRecipes("u@mail.ru");
+
+        assertEquals(1, res.size());
+        assertEquals(11L, res.get(0).getId());
+    }
+
+    @Test
+    @DisplayName("Коллекция: возвращает уникальные рецепты по LIKE и FAVORITE")
+    void getUserSavedCollection_returnsDistinctSavedRecipes() {
+        Recipe r = recipe(12L);
+        when(interactionHistoryRepository.findDistinctRecipesByEmailAndTypes(
+                "u@mail.ru", List.of(InteractionType.LIKE, InteractionType.FAVORITE)))
+                .thenReturn(List.of(r));
+
+        List<RecipeCardDto> res = recipeService.getUserSavedCollection("u@mail.ru");
+
+        assertEquals(1, res.size());
+        assertEquals(12L, res.get(0).getId());
+    }
 }

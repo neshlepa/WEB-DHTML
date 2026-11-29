@@ -4,7 +4,7 @@
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs'); const path = require('node:path'); const os = require('node:os');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cov-'));
-const r = spawnSync(process.execPath, ['--test', path.join(__dirname, 'auth.test.js'), path.join(__dirname, 'feed.test.js'), path.join(__dirname, 'profile.test.js')],
+const r = spawnSync(process.execPath, ['--test', path.join(__dirname, 'auth.test.js'), path.join(__dirname, 'feed.test.js'), path.join(__dirname, 'profile.test.js'), path.join(__dirname, 'api.test.js'), path.join(__dirname, 'common.test.js'),path.join(__dirname, 'meal-plan.test.js'),path.join(__dirname, 'saved.test.js'),],
   { env: { ...process.env, NODE_V8_COVERAGE: dir }, encoding: 'utf8' });
 const jsDir = path.resolve(__dirname, '../js'); const per = {};
 for (const f of fs.readdirSync(dir)) {
