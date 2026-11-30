@@ -11,6 +11,11 @@ services:
       - postgres_data:/var/lib/postgresql/data
     networks:
       - ft_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
 
   backend:
     build:
@@ -19,14 +24,11 @@ services:
     container_name: food_tinder_backend
     restart: always
     environment:
-      # Подключение к базе данных (берется из .env)
       - SPRING_DATASOURCE_URL=jdbc:postgresql://postgres:5432/${POSTGRES_DB}
       - SPRING_DATASOURCE_USERNAME=${POSTGRES_USER}
       - SPRING_DATASOURCE_PASSWORD=${POSTGRES_PASSWORD}
       - SPRING_JPA_HIBERNATE_DDL_AUTO=update
       - JAVA_TOOL_OPTIONS=-Xms128m -Xmx512m
-      
-      # --- НАСТРОЙКИ ПОЧТЫ BREVO (порт 587, STARTTLS) ---
       - SPRING_MAIL_HOST=${SMTP_HOST}
       - SPRING_MAIL_PORT=${SMTP_PORT}
       - SPRING_MAIL_USERNAME=${SMTP_USERNAME}
@@ -34,11 +36,10 @@ services:
       - SPRING_MAIL_PROPERTIES_MAIL_SMTP_AUTH=true
       - SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE=true
       - SPRING_MAIL_PROPERTIES_MAIL_SMTP_SSL_ENABLE=false
-      
-      # Адрес отправителя (берется из .env)
       - APP_MAIL_FROM=${APP_MAIL_FROM}
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
     networks:
       - ft_network
 
