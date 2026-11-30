@@ -77,7 +77,8 @@ public class SecurityConfig {
                     "/api/users/resend-verification",
                     "/api/users/forgot-password",
                     "/api/users/reset-password",
-                    "/api/recipes/feed"
+                    "/api/recipes/feed",
+                    "/images/**"
             ).permitAll();
 
             // Все остальные запросы к серверу требуют обязательной авторизации (наличия валидного токена)
