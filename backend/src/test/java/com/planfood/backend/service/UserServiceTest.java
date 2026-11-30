@@ -17,14 +17,12 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
-import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -33,7 +31,6 @@ class UserServiceTest {
     @Mock UserRepository userRepository;
     @Mock PasswordEncoder passwordEncoder;
     @Mock JwtUtil jwtUtil;
-    @Mock EmailService emailService;
     @InjectMocks UserService userService;
 
     private User user(String hash) {
@@ -41,15 +38,14 @@ class UserServiceTest {
         u.setId(1L);
         u.setEmail("a@b.ru");
         u.setPasswordHash(hash);
-        u.setEmailVerified(true);
         return u;
     }
 
     // ---------- регистрация ----------
 
     @Test
-    @DisplayName("Регистрация: пароль хэшируется, генерируется код и отправляется письмо")
-    void registerUser_success_savesHashedPasswordAndSendsCode() {
+    @DisplayName("Регистрация: пароль хэшируется, в базу попадает хэш, а не открытый пароль")
+    void registerUser_success_savesHashedPassword() {
         when(userRepository.existsByEmail("a@b.ru")).thenReturn(false);
         when(passwordEncoder.encode("Pass_123")).thenReturn("HASH");
         when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -59,24 +55,6 @@ class UserServiceTest {
         assertEquals("a@b.ru", saved.getEmail());
         assertEquals("HASH", saved.getPasswordHash());
         assertNotEquals("Pass_123", saved.getPasswordHash());
-        assertFalse(saved.isEmailVerified());
-        assertNotNull(saved.getVerificationCode());
-        verify(emailService).sendVerificationCode(eq("a@b.ru"), anyString());
-    }
-
-    @Test
-    @DisplayName("Регистрация: если письмо не отправилось → пользователь удаляется и бросается ошибка SMTP")
-    void registerUser_emailFails_deletesUserAndThrows() {
-        when(userRepository.existsByEmail("a@b.ru")).thenReturn(false);
-        when(passwordEncoder.encode("Pass_123")).thenReturn("HASH");
-        when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
-        doThrow(new RuntimeException("SMTP down")).when(emailService).sendVerificationCode(eq("a@b.ru"), anyString());
-
-        RuntimeException ex = assertThrows(RuntimeException.class,
-                () -> userService.registerUser("a@b.ru", "Pass_123"));
-
-        assertTrue(ex.getMessage().contains("Не удалось отправить письмо"));
-        verify(userRepository).delete(any(User.class));
     }
 
     @Test
@@ -92,21 +70,21 @@ class UserServiceTest {
     }
 
     @ParameterizedTest(name = "недопустимый пароль: \"{0}\"")
-    @ValueSource(strings = {"Pass!word", "пароль1234", "pass word", "a-b-c-d-e", "pass@1234", "", "        ", "Pass.123", "short_1"})
-    @DisplayName("Регистрация: пароль короче 8 символов или с недопустимыми символами отклоняется")
-    void registerUser_invalidPassword_throws(String password) {
+    @ValueSource(strings = {"Pass!word", "пароль123", "pass word", "a-b", "pass@123", "", "  ", "Pass.123", "пароль"})
+    @DisplayName("Регистрация: пароль с недопустимыми символами отклоняется")
+    void registerUser_invalidPasswordChars_throws(String password) {
         when(userRepository.existsByEmail(any())).thenReturn(false);
 
         IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
                 () -> userService.registerUser("a@b.ru", password));
 
-        assertTrue(ex.getMessage().contains("минимум 8 символов"));
+        assertTrue(ex.getMessage().contains("латинские буквы"));
         verify(userRepository, never()).save(any());
     }
 
     @ParameterizedTest(name = "допустимый пароль: \"{0}\"")
-    @ValueSource(strings = {"abcdefgh", "ABCDEFGH", "12345678", "________", "Pass_123", "UPPER_lower_123"})
-    @DisplayName("Регистрация: пароль от 8 символов из латиницы, цифр и _ принимается")
+    @ValueSource(strings = {"abc", "ABC", "123456", "_", "Pass_123", "a", "UPPER_lower_123"})
+    @DisplayName("Регистрация: пароль из латиницы, цифр и _ принимается")
     void registerUser_validPasswords_accepted(String password) {
         when(userRepository.existsByEmail(any())).thenReturn(false);
         when(passwordEncoder.encode(password)).thenReturn("H");
@@ -115,44 +93,10 @@ class UserServiceTest {
         assertDoesNotThrow(() -> userService.registerUser("a@b.ru", password));
     }
 
-    // ---------- подтверждение email ----------
-
-    @Test
-    @DisplayName("Подтверждение email: верный код → emailVerified = true, код очищается")
-    void verifyEmail_success() {
-        User u = user("H");
-        u.setEmailVerified(false);
-        u.setVerificationCode("123456");
-        u.setVerificationCodeExpiry(LocalDateTime.now().plusMinutes(10));
-        when(userRepository.findByEmail("a@b.ru")).thenReturn(Optional.of(u));
-
-        userService.verifyEmail("a@b.ru", " 123456 ");
-
-        assertTrue(u.isEmailVerified());
-        assertNull(u.getVerificationCode());
-        assertNull(u.getVerificationCodeExpiry());
-        verify(userRepository).save(u);
-    }
-
-    @Test
-    @DisplayName("Подтверждение email: истёкший код → IllegalArgumentException")
-    void verifyEmail_expiredCode_throws() {
-        User u = user("H");
-        u.setEmailVerified(false);
-        u.setVerificationCode("123456");
-        u.setVerificationCodeExpiry(LocalDateTime.now().minusMinutes(1));
-        when(userRepository.findByEmail("a@b.ru")).thenReturn(Optional.of(u));
-
-        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
-                () -> userService.verifyEmail("a@b.ru", "123456"));
-
-        assertTrue(ex.getMessage().contains("истёк"));
-    }
-
     // ---------- вход ----------
 
     @Test
-    @DisplayName("Вход: верные данные и подтверждённый email → выдаётся JWT")
+    @DisplayName("Вход: верные данные → выдаётся JWT для email пользователя")
     void authenticateUser_success_returnsToken() {
         LoginRequestDto req = new LoginRequestDto();
         req.setEmail("a@b.ru");
@@ -162,23 +106,6 @@ class UserServiceTest {
         when(jwtUtil.generateToken("a@b.ru")).thenReturn("TOKEN");
 
         assertEquals("TOKEN", userService.authenticateUser(req));
-    }
-
-    @Test
-    @DisplayName("Вход: email не подтверждён → EMAIL_NOT_VERIFIED, токен не выдаётся")
-    void authenticateUser_emailNotVerified_throws() {
-        LoginRequestDto req = new LoginRequestDto();
-        req.setEmail("a@b.ru");
-        req.setPassword("Pass_123");
-        User u = user("HASH");
-        u.setEmailVerified(false);
-        when(userRepository.findByEmail("a@b.ru")).thenReturn(Optional.of(u));
-        when(passwordEncoder.matches("Pass_123", "HASH")).thenReturn(true);
-
-        RuntimeException ex = assertThrows(RuntimeException.class, () -> userService.authenticateUser(req));
-
-        assertEquals("EMAIL_NOT_VERIFIED", ex.getMessage());
-        verify(jwtUtil, never()).generateToken(any());
     }
 
     @Test
@@ -196,7 +123,7 @@ class UserServiceTest {
     }
 
     @Test
-    @DisplayName("Вход: неверный пароль → то же сообщение, что и для неизвестного email")
+    @DisplayName("Вход: неверный пароль → то же сообщение, что и для неизвестного email (нет утечки, кто зарегистрирован)")
     void authenticateUser_wrongPassword_sameMessage() {
         LoginRequestDto req = new LoginRequestDto();
         req.setEmail("a@b.ru");
@@ -208,27 +135,6 @@ class UserServiceTest {
 
         assertEquals("Неверный email или пароль", ex.getMessage());
         verify(jwtUtil, never()).generateToken(any());
-    }
-
-    // ---------- сброс пароля ----------
-
-    @Test
-    @DisplayName("Сброс пароля: верный код и валидный новый пароль → пароль обновляется")
-    void resetPassword_success() {
-        User u = user("OLD_HASH");
-        u.setEmailVerified(false);
-        u.setResetCode("654321");
-        u.setResetCodeExpiry(LocalDateTime.now().plusMinutes(10));
-        when(userRepository.findByEmail("a@b.ru")).thenReturn(Optional.of(u));
-        when(passwordEncoder.encode("NewPass_123")).thenReturn("NEW_HASH");
-
-        userService.resetPassword("a@b.ru", "654321", "NewPass_123");
-
-        assertEquals("NEW_HASH", u.getPasswordHash());
-        assertNull(u.getResetCode());
-        assertNull(u.getResetCodeExpiry());
-        assertTrue(u.isEmailVerified());
-        verify(userRepository).save(u);
     }
 
     // ---------- профиль ----------

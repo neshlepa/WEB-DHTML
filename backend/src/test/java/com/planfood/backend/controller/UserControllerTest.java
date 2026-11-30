@@ -1,6 +1,9 @@
 package com.planfood.backend.controller;
 
-import com.planfood.backend.dto.*;
+import com.planfood.backend.dto.AuthResponseDto;
+import com.planfood.backend.dto.LoginRequestDto;
+import com.planfood.backend.dto.RegisterRequest;
+import com.planfood.backend.dto.UserProfileDto;
 import com.planfood.backend.service.UserService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -11,7 +14,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.ResponseEntity;
 
 import java.security.Principal;
-import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -33,18 +35,13 @@ class UserControllerTest {
     }
 
     @Test
-    @DisplayName("POST /register: успех → 200 и Map с сообщением и email")
-    @SuppressWarnings("unchecked")
+    @DisplayName("POST /register: успех → 200 и текст «успешно зарегистрирован»")
     void register_success() {
-        ResponseEntity<?> resp = controller.register(register());
+        ResponseEntity<String> resp = controller.register(register());
 
         assertEquals(200, resp.getStatusCode().value());
-        assertNotNull(resp.getBody());
-        assertInstanceOf(Map.class, resp.getBody());
-
-        Map<String, Object> body = (Map<String, Object>) resp.getBody();
-        assertTrue(body.get("message").toString().contains("Регистрация успешна"));
-        assertEquals("a@b.ru", body.get("email"));
+        assert resp.getBody() != null;
+        assertTrue(resp.getBody().contains("успешно"));
         verify(userService).registerUser("a@b.ru", "Pass_123");
     }
 
@@ -54,64 +51,10 @@ class UserControllerTest {
         doThrow(new IllegalArgumentException("Пользователь с таким email уже существует"))
                 .when(userService).registerUser("a@b.ru", "Pass_123");
 
-        ResponseEntity<?> resp = controller.register(register());
+        ResponseEntity<String> resp = controller.register(register());
 
         assertEquals(400, resp.getStatusCode().value());
         assertEquals("Пользователь с таким email уже существует", resp.getBody());
-    }
-
-    @Test
-    @DisplayName("POST /register: внутренняя ошибка → 500 с текстом ошибки")
-    void register_runtimeError_returns500() {
-        doThrow(new RuntimeException("Ошибка отправки письма"))
-                .when(userService).registerUser("a@b.ru", "Pass_123");
-
-        ResponseEntity<?> resp = controller.register(register());
-
-        assertEquals(500, resp.getStatusCode().value());
-        assertEquals("Ошибка отправки письма", resp.getBody());
-    }
-
-    @Test
-    @DisplayName("POST /verify-email: успех → 200")
-    void verifyEmail_success() {
-        VerifyEmailRequest req = new VerifyEmailRequest();
-        req.setEmail("a@b.ru");
-        req.setCode("123456");
-
-        ResponseEntity<?> resp = controller.verifyEmail(req);
-
-        assertEquals(200, resp.getStatusCode().value());
-        assertEquals("Email успешно подтверждён! Теперь можно войти.", resp.getBody());
-        verify(userService).verifyEmail("a@b.ru", "123456");
-    }
-
-    @Test
-    @DisplayName("POST /verify-email: неверный код → 400")
-    void verifyEmail_invalidCode_returns400() {
-        VerifyEmailRequest req = new VerifyEmailRequest();
-        req.setEmail("a@b.ru");
-        req.setCode("000000");
-        doThrow(new IllegalArgumentException("Неверный код"))
-                .when(userService).verifyEmail("a@b.ru", "000000");
-
-        ResponseEntity<?> resp = controller.verifyEmail(req);
-
-        assertEquals(400, resp.getStatusCode().value());
-        assertEquals("Неверный код", resp.getBody());
-    }
-
-    @Test
-    @DisplayName("POST /resend-verification: успех → 200")
-    void resendVerification_success() {
-        ResendCodeRequest req = new ResendCodeRequest();
-        req.setEmail("a@b.ru");
-
-        ResponseEntity<?> resp = controller.resendVerification(req);
-
-        assertEquals(200, resp.getStatusCode().value());
-        assertEquals("Новый код подтверждения отправлен на почту.", resp.getBody());
-        verify(userService).resendVerificationCode("a@b.ru");
     }
 
     @Test
@@ -125,26 +68,8 @@ class UserControllerTest {
         ResponseEntity<?> resp = controller.login(req);
 
         assertEquals(200, resp.getStatusCode().value());
-        assertNotNull(resp.getBody());
+        assert resp.getBody() != null;
         assertEquals("JWT", ((AuthResponseDto) resp.getBody()).getToken());
-    }
-
-    @Test
-    @DisplayName("POST /login: email не подтверждён → 403 и объект ошибки")
-    @SuppressWarnings("unchecked")
-    void login_emailNotVerified_returns403() {
-        LoginRequestDto req = new LoginRequestDto();
-        req.setEmail("a@b.ru");
-        req.setPassword("Pass_123");
-        when(userService.authenticateUser(req)).thenThrow(new RuntimeException("EMAIL_NOT_VERIFIED"));
-
-        ResponseEntity<?> resp = controller.login(req);
-
-        assertEquals(403, resp.getStatusCode().value());
-        assertInstanceOf(Map.class, resp.getBody());
-        Map<String, Object> body = (Map<String, Object>) resp.getBody();
-        assertEquals("EMAIL_NOT_VERIFIED", body.get("error"));
-        assertEquals("a@b.ru", body.get("email"));
     }
 
     @Test
@@ -157,34 +82,6 @@ class UserControllerTest {
 
         assertEquals(401, resp.getStatusCode().value());
         assertEquals("Неверный email или пароль", resp.getBody());
-    }
-
-    @Test
-    @DisplayName("POST /forgot-password: успех → 200")
-    void forgotPassword_success() {
-        ForgotPasswordRequest req = new ForgotPasswordRequest();
-        req.setEmail("a@b.ru");
-
-        ResponseEntity<?> resp = controller.forgotPassword(req);
-
-        assertEquals(200, resp.getStatusCode().value());
-        assertEquals("Код для сброса пароля отправлен на почту.", resp.getBody());
-        verify(userService).requestPasswordReset("a@b.ru");
-    }
-
-    @Test
-    @DisplayName("POST /reset-password: успех → 200")
-    void resetPassword_success() {
-        ResetPasswordRequest req = new ResetPasswordRequest();
-        req.setEmail("a@b.ru");
-        req.setCode("123456");
-        req.setNewPassword("NewPass_123");
-
-        ResponseEntity<?> resp = controller.resetPassword(req);
-
-        assertEquals(200, resp.getStatusCode().value());
-        assertEquals("Пароль успешно изменён! Теперь можно войти.", resp.getBody());
-        verify(userService).resetPassword("a@b.ru", "123456", "NewPass_123");
     }
 
     @Test
