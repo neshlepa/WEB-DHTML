@@ -8,6 +8,7 @@ import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
 import com.planfood.backend.dto.MealPlanCellDto;
 import com.planfood.backend.dto.ShoppingListDto;
+import com.planfood.backend.dto.RecipeCardDto;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
 
@@ -63,7 +64,9 @@ public class PdfExportService {
                 .collect(Collectors.groupingBy(MealPlanCellDto::getDayNumber));
 
         Font dayFont = getRussianFont(14, Font.BOLD);
-        Font textFont = getRussianFont(12, Font.NORMAL);
+        Font headerFont = getRussianFont(11, Font.BOLD); // жирный шрифт для шапки таблицы
+        Font textFont = getRussianFont(11, Font.NORMAL);
+        Font kbjuFont = getRussianFont(10, Font.NORMAL);
 
         // Проходим по каждому дню
         for (Map.Entry<Integer, List<MealPlanCellDto>> entry : groupedByDay.entrySet()) {
@@ -76,24 +79,51 @@ public class PdfExportService {
             dayTitle.setSpacingAfter(10);
             document.add(dayTitle);
 
-            // Таблица для приемов пищи этого дня (2 колонки: Тип приема, Блюдо)
-            PdfPTable table = new PdfPTable(2);
+            // Таблица для приемов пищи этого дня (4 колонки: Тип приема, Блюдо, кбжу и заметки)
+            PdfPTable table = new PdfPTable(4);
             table.setWidthPercentage(100); // растягиваем таблицу на 100% ширины листа
-            table.setWidths(new float[]{1.5f, 3f}); // пропорции колонок
+            table.setWidths(new float[]{1.2f, 2.3f, 1.5f, 1.8f}); // пропорции колонок
+
+            // шапка таблицы для каждого дня
+            addTableHeaderCell(table, "Прием пищи", headerFont);
+            addTableHeaderCell(table, "Блюдо", headerFont);
+            addTableHeaderCell(table, "КБЖУ (на порцию)", headerFont);
+            addTableHeaderCell(table, "Заметки", headerFont);
 
             for (MealPlanCellDto cell : mealsForDay) {
                 // Переводим ENUM в красивый русский текст
                 String mealTypeName = translateMealType(cell.getMealType().name());
+                RecipeCardDto recipe = cell.getRecipe();
 
+                // прием пищи колонка
                 PdfPCell typeCell = new PdfPCell(new Phrase(mealTypeName, textFont)); // создаем ячейку таблицы
                 typeCell.setPadding(8); // внутренний отступ текста от границ ячейки
                 typeCell.setBackgroundColor(new Color(240, 240, 240)); // Светло-серый фон
 
+                // название блюда
                 PdfPCell recipeCell = new PdfPCell(new Phrase(cell.getRecipe().getName(), textFont));
                 recipeCell.setPadding(8);
 
-                table.addCell(typeCell); // добавляем ячейки попарно (слева — прием пищи, справа — блюдо)
+                // колонка КБЖУ
+                String kbjuText = String.format( // формируем строку с КБЖУ блюда
+                        "%.0f ккал\nБ: %.1fг | Ж: %.1fг | У: %.1fг",
+                        recipe.getTotalCalories(),
+                        recipe.getTotalProtein(),
+                        recipe.getTotalFat(),
+                        recipe.getTotalCarbohydrates()
+                );
+                PdfPCell kbjuCell = new PdfPCell(new Phrase(kbjuText, kbjuFont));
+                kbjuCell.setPadding(8);
+
+                // пустая ячейка для заметок пользователя
+                PdfPCell notesCell = new PdfPCell(new Phrase(" ", textFont));
+                notesCell.setPadding(8);
+                notesCell.setMinimumHeight(32f); // минимальная высота строки (чтобы ручкой писать удобно было)
+
+                table.addCell(typeCell); // добавляем ячейки
                 table.addCell(recipeCell);
+                table.addCell(kbjuCell);
+                table.addCell(notesCell);
             }
             document.add(table);
         }
