@@ -1,6 +1,6 @@
 const API_URL = '/api';
 
-const FALLBACK_IMG = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='300' viewBox='0 0 400 300'%3E%3Crect fill='%23f2eedf' width='400' height='300'/%3E%3Ctext fill='%23888888' font-family='sans-serif' font-size='18' x='50%25' y='50%25' text-anchor='middle' dy='.3em'%3E%D0%9D%D0%B5%D1%82 %D1%84%D0%BE%D1%82%D0%BE%3C/text%3E%3C/svg%3E";
+const FALLBACK_IMG = "data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%27400%27 height=%27300%27 viewBox=%270 0 400 300%27%3E%3Crect fill=%27%23f2eedf%27 width=%27400%27 height=%27300%27/%3E%3Ctext fill=%27%23888888%27 font-family=%27sans-serif%27 font-size=%2718%27 x=%2750%25%27 y=%2750%25%27 text-anchor=%27middle%27 dy=%27.3em%27%3E%D0%9D%D0%B5%D1%82 %D1%84%D0%BE%D1%82%D0%BE%3C/text%3E%3C/svg%3E";
 
 function escapeHtml(value) {
     if (value === null || value === undefined) return '';
@@ -93,14 +93,20 @@ async function fetchApi(endpoint, options = {}) {
 
     const response = await fetch(`${API_URL}${endpoint}`, config);
 
+    // Публичные эндпоинты авторизации — не считаем 401/403 «сессией»
+    const publicAuthEndpoints = [
+        '/users/login',
+        '/users/register',
+        '/users/verify-email',
+        '/users/resend-verification',
+        '/users/forgot-password',
+        '/users/reset-password'
+    ];
+    const isPublicAuth = publicAuthEndpoints.includes(endpoint);
+
     // Spring Security возвращает 403 при отсутствии/невалидности JWT на защищённых маршрутах
-    if (response.status === 401 || (response.status === 403 && endpoint !== '/users/login' && endpoint !== '/users/register')) {
+    if ((response.status === 401 || response.status === 403) && !isPublicAuth) {
         const errText = await response.text();
-        if (endpoint === '/users/login') {
-            const err = new Error(extractErrorMessage(errText, 401) || 'Неверный email или пароль');
-            err.status = 401;
-            throw err;
-        }
         clearToken();
         const isPublicPage = window.location.pathname.includes('login.html') ||
             window.location.pathname.includes('main.html') ||
@@ -116,6 +122,21 @@ async function fetchApi(endpoint, options = {}) {
 
     if (!response.ok) {
         const errorText = await response.text();
+        // Для логина при неподтверждённом email сервер отдаёт JSON с error: EMAIL_NOT_VERIFIED
+        if (endpoint === '/users/login' && response.status === 403) {
+            try {
+                const parsed = JSON.parse(errorText);
+                if (parsed.error === 'EMAIL_NOT_VERIFIED') {
+                    const err = new Error(parsed.message || 'Email не подтверждён');
+                    err.status = 403;
+                    err.email = parsed.email;
+                    err.code = 'EMAIL_NOT_VERIFIED';
+                    throw err;
+                }
+            } catch (e) {
+                if (e.code === 'EMAIL_NOT_VERIFIED') throw e;
+            }
+        }
         const message = extractErrorMessage(errorText, response.status);
         const err = new Error(message);
         err.status = response.status;
